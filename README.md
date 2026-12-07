@@ -25,7 +25,7 @@ Then go to http://localhost:8765.
 
 ## Live
 
-Add the GitHub Pages link here once Pages is turned on for this repo.
+Play it here: https://vikaskapuganti.github.io/equation-rain/
 
 ## Built with
 
