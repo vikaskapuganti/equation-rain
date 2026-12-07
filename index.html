@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equation Rain</title>
+<meta name="description" content="A browser maths game: solve the falling sums before they hit the ground.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --board: #24392e;
+    --board-edge: #182820;
+    --frame: #6b4528;
+    --chalk: #f3f1e7;
+    --dim: #a9b7a8;
+    --yellow: #f2d36b;
+    --blue: #a9d3e8;
+    --green: #c4e3a5;
+    --red: #ef8a80;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #3b2a1c;
+    font-family: "Patrick Hand", "Comic Sans MS", cursive;
+    color: var(--chalk);
+    display: flex; align-items: center; justify-content: center;
+    padding: 12px;
+  }
+  .board {
+    position: relative;
+    width: min(920px, 100%);
+    height: min(660px, calc(100dvh - 24px));
+    background: radial-gradient(ellipse at 30% 15%, #2f4a3c, var(--board) 55%, var(--board-edge));
+    border: 12px solid var(--frame);
+    border-radius: 8px;
+    box-shadow: inset 0 0 50px rgba(0,0,0,.45), 0 12px 30px rgba(0,0,0,.45);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .board.shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+
+  .hud {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 20px; font-size: 24px;
+    border-bottom: 2px dashed rgba(243,241,231,.25);
+  }
+  .hud b { font-weight: normal; color: var(--yellow); }
+  .lives { display: flex; gap: 8px; align-items: center; }
+  .life { width: 18px; height: 18px; border: 2px solid var(--chalk); border-radius: 50%; background: var(--chalk); }
+  .life.lost { background: none; opacity: .35; }
+
+  .sky { position: relative; flex: 1; }
+  .drop {
+    position: absolute; left: 0; top: 0;
+    font-size: clamp(26px, 4vw, 34px); white-space: nowrap;
+    will-change: transform;
+  }
+  .drop.pop { animation: pop .35s forwards; color: var(--yellow) !important; }
+  .drop.miss { animation: miss .5s forwards; color: var(--red) !important; }
+  @keyframes pop { to { opacity: 0; scale: 1.6; } }
+  @keyframes miss { to { opacity: 0; translate: 0 20px; } }
+
+  .tray {
+    border-top: 3px solid rgba(243,241,231,.7);
+    padding: 12px 20px; display: flex; gap: 12px; align-items: center; justify-content: center;
+  }
+  .tray label { font-size: 22px; color: var(--dim); }
+  .tray input {
+    font: inherit; font-size: 30px; width: 150px; text-align: center;
+    color: var(--chalk); background: rgba(0,0,0,.2);
+    border: 2px solid rgba(243,241,231,.5); border-radius: 6px; padding: 4px 8px;
+  }
+  .tray input:focus { outline: none; border-color: var(--yellow); }
+  .tray input.wrong { border-color: var(--red); animation: shake .25s; }
+  .hint { font-size: 18px; color: var(--dim); }
+
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; padding: 24px; text-align: center;
+    background: rgba(24,40,32,.88);
+  }
+  .overlay[hidden] { display: none; }
+  .overlay h1, .overlay h2 { margin: 0; font-weight: normal; }
+  .overlay h1 { font-size: clamp(48px, 9vw, 76px); line-height: 1; }
+  .overlay h2 { font-size: 48px; }
+  .overlay p { margin: 0; font-size: 22px; color: var(--dim); max-width: 34ch; }
+  .modes { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+  button {
+    font: inherit; font-size: 26px; color: var(--chalk); cursor: pointer;
+    background: none; border: 2px solid var(--chalk); border-radius: 8px;
+    padding: 6px 22px; min-width: 150px;
+  }
+  button:hover, button:focus-visible { background: rgba(243,241,231,.12); outline: none; border-color: var(--yellow); }
+  button small { display: block; font-size: 16px; color: var(--dim); }
+  .stats { font-size: 24px; line-height: 1.5; }
+  .stats b { font-weight: normal; color: var(--yellow); }
+  .new-best { color: var(--yellow); font-size: 26px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  @media (max-width: 520px) {
+    .hud { font-size: 20px; padding: 8px 12px; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<main class="board" id="board">
+  <div class="hud">
+    <span>Score <b id="score">0</b></span>
+    <span>Level <b id="level">1</b></span>
+    <span class="lives" aria-label="Lives"><span class="life"></span><span class="life"></span><span class="life"></span></span>
+  </div>
+
+  <div class="sky" id="sky"></div>
+
+  <form class="tray" id="form" autocomplete="off">
+    <label for="answer">Answer</label>
+    <input id="answer" type="text" inputmode="numeric" maxlength="4" enterkeyhint="go">
+    <span class="hint">Enter to shoot, Esc to pause</span>
+  </form>
+
+  <section class="overlay" id="start">
+    <h1>Equation Rain</h1>
+    <p>Sums are falling from the sky. Type the answer and press Enter before they hit the ground. Miss three and the game is over.</p>
+    <div class="modes" id="modes"></div>
+  </section>
+
+  <section class="overlay" id="paused" hidden>
+    <h2>Paused</h2>
+    <button id="resume">Resume</button>
+  </section>
+
+  <section class="overlay" id="over" hidden>
+    <h2>Game over</h2>
+    <div class="new-best" id="newBest" hidden>New best score</div>
+    <div class="stats" id="stats"></div>
+    <div class="modes">
+      <button id="again">Play again</button>
+      <button id="menu">Change mode</button>
+    </div>
+  </section>
+
+  <div class="sr-only" aria-live="polite" id="status"></div>
+</main>
+
+<script>
+const MODES = {
+  easy:   { label: 'Easy',   desc: '+ and -',     ops: ['+', '-'],           addMax: 10, mulMax: 0 },
+  medium: { label: 'Medium', desc: '+ - and ×',   ops: ['+', '-', '×'],      addMax: 20, mulMax: 10 },
+  hard:   { label: 'Hard',   desc: '+ - × and ÷', ops: ['+', '-', '×', '÷'], addMax: 50, mulMax: 12 },
+};
+const COLORS = ['var(--chalk)', 'var(--yellow)', 'var(--blue)', 'var(--green)'];
+const PER_LEVEL = 8;   // correct answers needed for next level
+const LANE = 150;      // px width of one column drops can fall in
+
+const $ = id => document.getElementById(id);
+const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const board = $('board'), sky = $('sky'), input = $('answer');
+let game = null;
+
+function makeQuestion(m) {
+  const op = m.ops[rand(0, m.ops.length - 1)];
+  let a, b, ans;
+  if (op === '+') { a = rand(1, m.addMax); b = rand(1, m.addMax); ans = a + b; }
+  else if (op === '-') { a = rand(1, m.addMax); b = rand(1, a); ans = a - b; }   // never negative
+  else if (op === '×') { a = rand(2, m.mulMax); b = rand(2, m.mulMax); ans = a * b; }
+  else { b = rand(2, m.mulMax); ans = rand(1, m.mulMax); a = b * ans; }         // always divides evenly
+  return { text: `${a} ${op} ${b}`, ans };
+}
+
+// Self-check: every question must be a whole, non-negative, correct answer.
+for (const m of Object.values(MODES)) for (let i = 0; i < 300; i++) {
+  const q = makeQuestion(m), [a, op, b] = q.text.split(' ');
+  const real = { '+': +a + +b, '-': a - b, '×': a * b, '÷': a / b }[op];
+  console.assert(real === q.ans && Number.isInteger(q.ans) && q.ans >= 0, 'Bad question', q);
+}
+
+const best = mode => +localStorage.getItem('eqrain-best-' + mode) || 0;
+const fallSpeed = () => Math.min(0.35, 0.09 + game.level * 0.025);   // share of sky height per second
+const spawnGap = () => Math.max(650, 2500 - game.level * 200);        // ms between new drops
+
+function renderModes() {
+  $('modes').innerHTML = '';
+  for (const [key, m] of Object.entries(MODES)) {
+    const btn = document.createElement('button');
+    btn.innerHTML = `${m.label}<small>${m.desc} &middot; best ${best(key)}</small>`;
+    btn.onclick = () => start(key);
+    $('modes').append(btn);
+  }
+}
+
+function start(mode) {
+  sky.innerHTML = '';
+  game = { mode, drops: [], score: 0, level: 1, lives: 3, solved: 0, wrong: 0, missed: 0,
+           nextSpawn: 0, last: performance.now(), running: true, paused: false };
+  for (const id of ['start', 'over', 'paused']) $(id).hidden = true;
+  updateHud();
+  input.value = '';
+  input.focus();
+  requestAnimationFrame(tick);
+}
+
+function spawn() {
+  const lanes = Math.max(1, Math.floor(sky.clientWidth / LANE));
+  const busy = new Set(game.drops.filter(d => d.y < 90).map(d => d.lane));
+  const free = [...Array(lanes).keys()].filter(l => !busy.has(l));
+  if (!free.length) return;
+  const lane = free[rand(0, free.length - 1)];
+  const q = makeQuestion(MODES[game.mode]);
+  const el = document.createElement('div');
+  el.className = 'drop';
+  el.textContent = q.text;
+  el.style.color = COLORS[rand(0, COLORS.length - 1)];
+  sky.append(el);
+  const slot = sky.clientWidth / lanes;
+  const x = lane * slot + Math.max(0, (slot - el.offsetWidth) / 2);
+  game.drops.push({ ...q, el, lane, x, y: -el.offsetHeight, h: el.offsetHeight, rot: rand(-4, 4) });
+}
+
+function place(d) { d.el.style.transform = `translate(${d.x}px, ${d.y}px) rotate(${d.rot}deg)`; }
+
+function tick(now) {
+  if (!game.running) return;
+  const dt = Math.min(0.05, (now - game.last) / 1000);
+  game.last = now;
+  if (!game.paused) {
+    game.nextSpawn -= dt * 1000;
+    if (game.nextSpawn <= 0) { spawn(); game.nextSpawn = spawnGap(); }
+    const H = sky.clientHeight, step = fallSpeed() * H * dt;
+    for (const d of [...game.drops]) {
+      d.y += step;
+      if (d.y + d.h >= H) miss(d); else place(d);
+      if (!game.running) return;
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+function removeDrop(d, cls) {
+  game.drops.splice(game.drops.indexOf(d), 1);
+  d.el.classList.add(cls);
+  setTimeout(() => d.el.remove(), 500);
+}
+
+function miss(d) {
+  removeDrop(d, 'miss');
+  game.missed++;
+  game.lives--;
+  board.classList.remove('shake'); void board.offsetWidth; board.classList.add('shake');
+  updateHud();
+  if (game.lives <= 0) gameOver();
+}
+
+function solve(d) {
+  removeDrop(d, 'pop');
+  game.solved++;
+  game.score += 10 * game.level;
+  if (game.solved % PER_LEVEL === 0) {
+    game.level++;
+    $('status').textContent = 'Level ' + game.level;
+  }
+  updateHud();
+}
+
+function updateHud() {
+  $('score').textContent = game.score;
+  $('level').textContent = game.level;
+  document.querySelectorAll('.life').forEach((el, i) => el.classList.toggle('lost', i >= game.lives));
+}
+
+function gameOver() {
+  game.running = false;
+  input.blur();
+  const prev = best(game.mode), tries = game.solved + game.wrong + game.missed;
+  if (game.score > prev) localStorage.setItem('eqrain-best-' + game.mode, game.score);
+  $('newBest').hidden = !(game.score > prev);
+  $('stats').innerHTML =
+    `Score <b>${game.score}</b> &middot; Level <b>${game.level}</b><br>` +
+    `Solved <b>${game.solved}</b> &middot; Accuracy <b>${tries ? Math.round(game.solved / tries * 100) : 0}%</b><br>` +
+    `Best on ${MODES[game.mode].label}: <b>${Math.max(prev, game.score)}</b>`;
+  $('over').hidden = false;
+  $('status').textContent = `Game over. Score ${game.score}.`;
+  $('again').focus();
+}
+
+function setPaused(p) {
+  if (!game?.running) return;
+  game.paused = p;
+  $('paused').hidden = !p;
+  if (p) $('resume').focus(); else { game.last = performance.now(); input.focus(); }
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = input.value.trim();
+  input.value = '';
+  if (!v || !game?.running || game.paused) return;
+  const hits = game.drops.filter(d => d.ans === Number(v));
+  if (!hits.length) {
+    game.wrong++;
+    input.classList.remove('wrong'); void input.offsetWidth; input.classList.add('wrong');
+    return;
+  }
+  solve(hits.reduce((low, d) => (d.y > low.y ? d : low)));   // the one closest to the ground
+});
+input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, ''); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') setPaused(!game?.paused); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+sky.addEventListener('pointerdown', () => game?.running && !game.paused && input.focus());
+$('resume').onclick = () => setPaused(false);
+$('again').onclick = () => start(game.mode);
+$('menu').onclick = () => { $('over').hidden = true; renderModes(); $('start').hidden = false; };
+
+renderModes();
+</script>
+</body>
+</html>
